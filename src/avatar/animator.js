@@ -44,6 +44,11 @@ class PlayerAnimator {
     this.idleTime = 0
     this.airTime = 0
     this.bank = 0
+    this.actKey = ''
+    this.actTime = 0
+    this.actBlend = 1
+    this.actFrom = new PoseBuffer()
+    this.shown = new PoseBuffer()
   }
 
   dispose() {
@@ -59,7 +64,22 @@ class PlayerAnimator {
     this.resolveState(dt, input)
     this.writePose(dt, input)
     this.blend(dt)
-    this.rig.applyPose(this.output)
+    // School actions (chars/poses.js) go over the walk/idle pose, eased in and out.
+    const key = input.act || (input.seated ? 'sit' : '')
+    if (key !== this.actKey) {
+      this.actFrom.copyFrom(this.shown)
+      this.actKey = key
+      this.actTime = 0
+      this.actBlend = 0
+    }
+    this.actTime += dt
+    if (key) input.apply(this.output, key, this.actTime, input.seated)
+    if (input.emote) input.emote(this.output, dt)
+    if (this.actBlend < 1) {
+      this.actBlend = Math.min(1, this.actBlend + dt * 7)
+      this.shown.lerpBetween(this.actFrom, this.output, ease(this.actBlend))
+    } else this.shown.copyFrom(this.output)
+    this.rig.applyPose(this.shown)
     this.applyVisual(dt, input)
   }
 
@@ -179,6 +199,6 @@ class PlayerAnimator {
     const wantBank = this.state === 'run' ? -input.turn * L.bankAngle * 0.6 : 0
     this.bank += (wantBank - this.bank) * (1 - Math.exp(-L.bankRate * dt))
     this.root.rotation.set(0, 0, this.bank)
-    this.root.position.y = this.output.bobY
+    this.root.position.y = this.shown.bobY
   }
 }

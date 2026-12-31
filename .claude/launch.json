@@ -13,6 +13,33 @@
         "development"
       ],
       "port": 5173
+    },
+    {
+      "name": "school",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d C:\\ThreeJS\\Be-a-teacher-or-student\\Be-a-teacher-or-student&& set VITE_DEV_MODE=true&& set VITE_SERVER_URL=ws://localhost:2577&& npx vite --port 5190 --strictPort --mode development"
+      ],
+      "port": 5190
+    },
+    {
+      "name": "school-server",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d C:\\ThreeJS\\Be-a-teacher-or-student\\Be-a-teacher-or-student-backend&& set PORT=2577&& npx tsx src/index.ts"
+      ],
+      "port": 2577
+    },
+    {
+      "name": "school-sdk",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": [
+        "/c",
+        "cd /d C:\\ThreeJS\\Be-a-teacher-or-student\\Be-a-teacher-or-student&& set VITE_DEV_MODE=false&& set VITE_SERVER_URL=ws://localhost:2577&& npx vite --port 5191 --strictPort --mode development"
+      ],
+      "port": 5191
     }
   ]
 }

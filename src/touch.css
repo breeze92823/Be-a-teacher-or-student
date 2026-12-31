@@ -105,47 +105,10 @@
   stroke-linejoin: round;
 }
 
-.touch-top {
-  position: absolute;
-  top: calc(var(--safe-t) + var(--pad));
-  right: calc(var(--safe-r) + var(--pad));
-  display: flex;
-  gap: 10px;
-}
-.touch-btn.small {
-  width: 44px;
-  height: 44px;
-}
-
-/* Thumb arc in the bottom-right corner: jump biggest and closest to the thumb. */
-.touch-cluster {
-  --jump: clamp(72px, 20vmin, 100px);
-  --side: clamp(52px, 14vmin, 70px);
-  position: absolute;
-  right: calc(var(--safe-r) + var(--pad));
-  bottom: calc(var(--safe-b) + var(--pad));
-  width: calc(var(--jump) + var(--side) + 12px);
-  height: calc(var(--jump) + var(--side) + 12px);
-}
-.touch-cluster .touch-btn {
-  position: absolute;
-}
-.touch-btn.jump {
-  right: 0;
-  bottom: 0;
-  width: var(--jump);
-  height: var(--jump);
-  font-size: clamp(14px, 3.8vmin, 18px);
-}
-.touch-btn.sprint {
-  left: 0;
-  bottom: calc((var(--jump) - var(--side)) / 2);
-  width: var(--side);
-  height: var(--side);
-}
-.touch-btn.mode {
-  top: 0;
-  right: calc((var(--jump) - var(--side)) / 2);
-  width: var(--side);
-  height: var(--side);
-}
+/* Walking buttons: a column above the game's action buttons (ui/hud.css), gone while seated. */
+.touch-cluster { position: absolute; right: calc(var(--safe-r) + 12px); bottom: calc(var(--safe-b) + 166px); display: flex; gap: 8px; }
+.touch-cluster .touch-btn { width: 56px; height: 56px; font-size: 12px; }
+.no-walk .touch-cluster { display: none; }
+.in-lobby .touch-cluster, .one-row .touch-cluster { bottom: calc(var(--safe-b) + 90px); }
+@media (min-width: 600px) and (min-height: 501px) { .in-lobby .touch-cluster { bottom: calc(var(--safe-b) + 176px); } }
+@media (max-height: 500px) { .touch-cluster { bottom: calc(var(--safe-b) + 78px); } .touch-cluster .touch-btn { width: 48px; height: 48px; } }

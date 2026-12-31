@@ -142,6 +142,9 @@ export async function loadBaseCharacter() {
       if (o.isMesh || o.isSkinnedMesh) {
         o.castShadow = true
         o.frustumCulled = false
+        o.geometry.shared = true // every clone of the rig uses it (chars/actors.js freeModel)
+        o.material.shared = true
+        if (o.material.map) o.material.map.shared = true
       }
     })
     root.animations = gltf.animations || []
@@ -155,5 +158,28 @@ export async function loadBaseCharacter() {
     basePromise = null
     console.warn('[defaultCharacter] player.glb failed to load, using procedural character', err)
     return buildDefaultCharacter()
+  }
+}
+
+// A Bloxity custom character: its own GLB on the same bones, used instead of player.glb.
+export async function loadCustomCharacter(character) {
+  try {
+    const gltf = await new GLTFLoader().loadAsync(character.glbUrl)
+    const root = gltf.scene
+    root.name = 'character'
+    root.nodes = {}
+    root.animations = []
+    root.traverse((o) => {
+      if (o.name) root.nodes[o.name] = o
+      if (o.isMesh || o.isSkinnedMesh) {
+        o.castShadow = true
+        o.frustumCulled = false
+      }
+    })
+    if (!root.nodes.Rig1) return null
+    root.scale.setScalar(PLAYER_DIMS.height / (Number(character.rig?.height) || RIG_HEIGHT))
+    return root
+  } catch {
+    return null
   }
 }

@@ -1,34 +1,48 @@
-import { ACESFilmicToneMapping, Clock, Group, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
-import { CAMERA, graphicsPreset, RENDER } from './config.js'
+import { NeutralToneMapping, Clock, PCFSoftShadowMap, PerspectiveCamera, Scene, SRGBColorSpace, WebGLRenderer } from 'three'
+import { CAMERA, graphicsPreset, QUALITY, RENDER } from './config.js'
+import { createQuality } from './quality.js'
 import * as bloxity from './bloxity.js'
+import * as audio from './audio/audio.js'
 import { install as installInput, onKey } from './input.js'
 import { installTouch } from './touch.js'
 import { createPlayerBody, interpolate as interpolatePlayer, player, resetPlayer, respawn } from './player.js'
-import { setCameraSensitivity, syncYawToPlayer, update as updateCamera } from './camera.js'
-import { onModeChanged, toggleMode } from './modes.js'
+import { setCalm, setCameraSensitivity, syncYawToPlayer, update as updateCamera } from './camera.js'
+import { toggleMode } from './modes.js'
 import { bodyCount, initPhysics, stepPhysics } from './physics.js'
 import { createLighting } from './lighting.js'
-import { buildGround, createWorld, landColliders } from './world.js'
+import { createClouds } from './world.js'
+import { buildSchool } from './world/school.js'
+import { setPortraitRenderer } from './chars/portrait.js'
+import { createMirror } from './fx/mirror.js'
+import { createDebug } from './debug.js'
 import { createPostFx } from './postfx.js'
 import { setNeonBloom } from './propkit.js'
-import { buildDefaultCharacter, loadBaseCharacter } from './avatar/character.js'
-import { applyProportions, attachEquippedAccessories } from './avatar/loader.js'
-import { disposeAnimator, makeAnimator } from './avatar/animator.js'
+import { createGame } from './game.js'
+import { connect, net, send } from './net/net.js'
 
-// Boot order: Bloxity SDK -> renderer -> Rapier (async wasm) -> ground + sky + lighting,
-// player body -> avatar (async, swaps in when ready) -> loop. The SDK is optional at every step.
+// Boot order: Bloxity SDK -> renderer -> Rapier (async wasm) -> school + sky + lighting,
+// player body -> game + server connection (async) -> loop. The SDK is optional at every step.
 let lighting = null
 let renderer = null
 let postfx = null
+let debugRef = null
+let gameRef = null
+let step = QUALITY.steps[0] // the automatic quality step in force
 
 // Settings come from the portal's settings menu (or their defaults offline).
 function applySetting(key, value) {
   if (key === 'camera_sensitivity') setCameraSensitivity(value)
+  else if (key === 'master_volume') audio.setVolume('master', value / 100)
+  else if (key === 'music_volume') audio.setVolume('music', value / 100)
+  else if (key === 'background_transparency') document.documentElement.style.setProperty('--panel', String(value))
+  else if (key === 'show_fps') debugRef?.fps(value)
   else if (key === 'fullscreen') bloxity.requestFullscreen(value)
   else if (key === 'graphics_quality' && renderer) {
-    const next = graphicsPreset(value)
+    const base = graphicsPreset(value)
+    const next = { ...base, shadows: base.shadows && step.shadows, dpr: base.dpr * step.dpr, bloom: base.bloom && step.dpr === 1 }
     renderer.shadowMap.enabled = next.shadows
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, next.dpr))
+    gameRef?.particles.setAmount(base.particles * step.particles)
     lighting?.setShadows(next)
     postfx?.configure(next)
     setNeonBloom(next.bloom)
@@ -42,10 +56,11 @@ bloxity.init()
 const preset = graphicsPreset(bloxity.settings.graphics_quality)
 renderer = new WebGLRenderer({ antialias: preset.antialias, powerPreference: 'high-performance' })
 renderer.outputColorSpace = SRGBColorSpace
-renderer.toneMapping = ACESFilmicToneMapping
+renderer.toneMapping = NeutralToneMapping
 renderer.toneMappingExposure = RENDER.exposure
 renderer.shadowMap.enabled = preset.shadows
 renderer.shadowMap.type = PCFSoftShadowMap
+renderer.info.autoReset = false // counted per frame, over every pass
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, preset.dpr))
 document.body.appendChild(renderer.domElement)
 installInput(() => bloxity.showMenu(), renderer.domElement) // Esc opens the portal menu
@@ -71,102 +86,92 @@ bloxity.loadingStep('Starting physics')
 await initPhysics()
 
 lighting = createLighting(scene, renderer, preset)
-const world = createWorld(scene) // the sea and clouds
-buildGround(scene)
-landColliders()
+const clouds = createClouds(scene)
+const t1 = performance.now()
+const school = buildSchool(scene)
+const buildMs = performance.now() - t1
+setPortraitRenderer(renderer)
+const debug = (debugRef = createDebug(renderer))
+debug.fps(bloxity.settings.show_fps)
+onKey('F3', debug.toggle)
 createPlayerBody()
 syncYawToPlayer()
 
-// --- Player avatar ----------------------------------------------------------
-// The Bloxity base rig (player.glb; procedural fallback if it fails), dressed
-// with the signed-in player's equipped cosmetics and body proportions. It
-// rebuilds on customizer edits and sign-in/out.
-const playerGroup = new Group()
-scene.add(playerGroup)
-let avatar = null
-let animator = null
-let generation = 0
-let avatarReady = false
+// --- The game: everybody in the room, HUD, rules (game.js) ---------------------------------------
+let calm = false // reduced motion: the system setting, or the game's own option
+const game = createGame({ scene, camera, school, calm: () => calm })
+gameRef = game
+const quality = createQuality((next) => { step = next; applySetting('graphics_quality', bloxity.settings.graphics_quality) })
+applySetting('graphics_quality', bloxity.settings.graphics_quality)
+const applyCalm = (on) => { calm = on; setCalm(on); game.hud.ui.classList.toggle('calm', on) }
+const reduce = matchMedia('(prefers-reduced-motion: reduce)')
+applyCalm(reduce.matches)
+reduce.addEventListener?.('change', (e) => applyCalm(e.matches))
+game.options = () => [{ icon: 'eye', name: 'Reduced motion', text: 'No camera shake, confetti or fast cuts', on: calm, toggle: () => { applyCalm(!calm); try { localStorage.setItem('calm', calm ? '1' : '0') } catch { /* storage blocked */ } } }]
+try { const c = localStorage.getItem('calm'); if (c) applyCalm(c === '1') } catch { /* storage blocked */ }
+bloxity.onReservedAreas(game.hud.setReserved)
 
-function setAvatar(next) {
-  if (avatar) playerGroup.remove(avatar)
-  disposeAnimator(animator)
-  avatar = next
-  playerGroup.add(avatar)
-  animator = makeAnimator(avatar)
-}
-
-setAvatar(buildDefaultCharacter()) // visible immediately; replaced once the rig loads
-
-async function loadAvatar() {
-  // The SDK fires twice per change (optimistic + confirmed); only the newest load may land.
-  const mine = ++generation
-  try {
-    const group = await loadBaseCharacter()
-    if (mine !== generation) return
-    const equipped = bloxity.authState.user ? bloxity.getEquippedAvatar() : null
-    await attachEquippedAccessories(group, equipped, { skinTextureUrl: bloxity.getSkinTextureUrl() })
-    if (mine !== generation) return
-    applyProportions(group, bloxity.authState.user ? bloxity.getProportions() : null)
-    setAvatar(group)
-  } finally {
-    if (mine === generation) avatarReady = true
-  }
-}
-
-let signedIn = null
+// The look other players draw us with; sent on join and again after every avatar editor change.
+const myLook = () => (bloxity.authState.user || bloxity.getEquippedAvatar() ? JSON.stringify({ equipped: bloxity.getEquippedAvatar(), proportions: bloxity.getProportions(), skin: bloxity.getSkinTextureUrl() }) : '')
+let lookTimer = 0
+const sendLook = () => { clearTimeout(lookTimer); lookTimer = setTimeout(() => send('avatar', { v: myLook() }), 250) }
+bloxity.onAvatarChanged(sendLook)
+bloxity.onProportionsChanged(sendLook)
+let started = false, account = null
 bloxity.subscribeAuth((s) => {
-  const now = !!s.user
-  if (now !== signedIn) {
-    signedIn = now
-    loadAvatar() // also runs once at start to swap in the real rig
-  }
+  if (!s.ready) return
+  const id = s.user?._id ?? ''
+  if (!started) { started = true; account = id; connect(() => ({ name: bloxity.displayName(), avatar: myLook() })); return }
+  if (id !== account) { account = id; send('identify', { token: bloxity.getToken(), name: bloxity.displayName() }); sendLook() }
 })
-bloxity.onAvatarChanged(loadAvatar)
-bloxity.onProportionsChanged(() => applyProportions(avatar, bloxity.getProportions()))
-bloxity.onRespawnRequest(respawn)
+bloxity.onAdBreak((on) => { audio.setMuted(on); game.adBreak(on) })
+bloxity.onRespawnRequest(() => { if (!player.locked && !player.ride) respawn() })
 
 // --- Modes + keys --------------------------------------------------------------
-onModeChanged((mode) => {
-  playerGroup.visible = mode !== 'player' // first person: you are the camera
-})
-onKey('KeyV', toggleMode)
-onKey('KeyN', () => lighting.toggleDayNight())
-onKey('KeyR', respawn)
-installTouch({ mode: toggleMode, day: () => lighting.toggleDayNight(), respawn })
+installTouch({ mode: toggleMode })
 
 // --- Loop -------------------------------------------------------------------
+// Everyone who can push a door open.
+const people = []
+function movers() {
+  people.length = 0
+  people.push(player.renderPosition)
+  for (const v of game.actors.views.values()) if (v.speed > 0.4) people.push(v.pos)
+  return people
+}
+const mirror = createMirror(renderer, scene, game.hud.hud)
 const clock = new Clock()
 let shownLoading = true
 let readySince = 0
+let bootMs = 0
 
 renderer.setAnimationLoop(() => {
   const dt = Math.min(clock.getDelta(), 0.1) // clamp huge frames (tab switch, breakpoint)
-  const elapsed = clock.elapsedTime
+  const t0 = performance.now()
 
   stepPhysics(dt) // runs the player controller + world at the fixed rate, interpolates bodies
   interpolatePlayer()
 
   const p = player.renderPosition
-  playerGroup.position.set(p.x, p.y, p.z)
-  playerGroup.rotation.y = player.facing
-  animator?.update(dt, {
-    grounded: player.grounded,
-    speed: Math.hypot(player.velocity.x, player.velocity.z),
-    verticalVelocity: player.velocity.y,
-    turn: 0,
-  })
-
   updateCamera(camera, dt)
-  world.update(dt, elapsed)
-  lighting.update(dt, playerGroup.position)
+  clouds.update(dt)
+  school.update(dt, camera, p, movers())
+  game.update(dt)
+  lighting.update(dt, p)
+  renderer.info.reset()
   postfx.render()
+  const mine = game.actors.get(net.id)
+  mirror.render(game.rearView(), p, player.facing, mine?.group)
+  debug.frame(dt * 1000, performance.now() - t0)
 
-  // Loading ends once the scene has drawn and the avatar has had its chance (max ~5 s).
+  if (!shownLoading) quality.frame(dt)
+
+  // Loading ends once the scene has drawn and the room answered (3 s at most: the lobby is walkable).
   if (shownLoading) {
     readySince += dt
-    if (avatarReady || readySince > 5) {
+    if (net.status === 'online' || readySince > 3) {
       shownLoading = false
+      bootMs = performance.now()
       bloxity.notifyFirstFrame()
     }
   }
@@ -180,5 +185,5 @@ if (import.meta.env.DEV) {
     resetPlayer({ x, y, z }, facing)
     syncYawToPlayer()
   }
-  window.__game = { player, scene, renderer, camera, postfx, bodies: bodyCount, toggleMode, teleport }
+  window.__game = { buildMs, bootMs: () => bootMs, player, scene, renderer, camera, postfx, bodies: bodyCount, school, debug, lighting, quality, game, net, audio, toggleMode, teleport }
 }

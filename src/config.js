@@ -8,21 +8,8 @@ export const GAME_TITLE = 'Be a Teacher or Student'
 export const DEV_MODE = import.meta.env.VITE_DEV_MODE === 'true'
 
 // --- World (metres: +X east, +Z south, +Y up) -------------------------------
-export const GROUND_Y = 0
-// The ground (world.js): one convex slab of land in a sea. The shoreline sweeps from
-// the front edge (-Z) back toward +Z on both wings.
-export const BEACH = {
-  front: -46, // z of the shoreline at the front edge
-  back: 90, // z of the back edge
-  halfWidth: 75, // x extent of the wings
-  wingZ: 24, // z of the shoreline at the far left/right ends
-  gateEdge: 21.5, // half-width of the straight shoreline at the front edge
-  depth: 4, // slab thickness above the sea floor
-  tile: 18, // m per sand texture tile
-  fenceHeight: 3, // invisible wall around the sand so nobody walks into the sea
-}
-export const WATER = { level: -0.6, size: 1400, color: '#12a9e6', shallow: '#7ff0ff' }
-export const SPAWN = { x: 0, y: 0.05, z: 8 }
+// The school itself is laid out in shared/map.js.
+export const SPAWN = { x: -1, y: 0.05, z: 13 } // entrance hall
 export const SPAWN_FACING = Math.PI // yaw the character faces on spawn (PI = toward -Z)
 
 // --- Player modes (modes.js) -------------------------------------------------
@@ -36,45 +23,43 @@ export const PHYSICS = {
   gravity: -22, // m/s^2 for dynamic bodies and the player
   fixedStep: 1 / 60, // s per physics tick; rendering interpolates between ticks
   maxSubSteps: 5, // a long frame never runs more ticks than this
-  walkSpeed: 8, // m/s
-  sprintSpeed: 14, // m/s with Shift held
-  accel: 70, // m/s^2 toward the target velocity on the ground
+  walkSpeed: 5.4, // m/s
+  sprintSpeed: 8.4, // m/s with Shift held
+  accel: 55, // m/s^2 toward the target velocity on the ground
   airAccel: 22, // m/s^2 steering while airborne
   decel: 60, // m/s^2 when no key is held
   turnSpeed: 12, // rad/s the body turns toward its heading
-  jumpSpeed: 8.5, // m/s
+  jumpSpeed: 7.6, // m/s
   coyoteTime: 0.1, // s after leaving a ledge a jump still counts
   jumpBuffer: 0.12, // s a jump pressed before landing is remembered
-  stepHeight: 0.45, // m autostep
+  stepHeight: 0.3, // m autostep
   maxSlope: 50, // degrees the player can walk up
   snapToGround: 0.4, // m the controller stays glued to downward steps and slopes
   pushMass: 80, // kg the character weighs when shoving crates
   killY: -6, // sank this far: respawn
 }
-export const PLAYER_DIMS = { radius: 0.75, height: 1.8 } // capsule the character controller moves
+export const PLAYER_DIMS = { radius: 0.42, height: 1.8 } // capsule the character controller moves
 
 // --- Look ------------------------------------------------------------------
 export const RENDER = { exposure: 1.0 }
-export const FOG = { near: 170, far: 650 }
+export const FOG = { near: 110, far: 420 }
 // The two lighting moods lighting.js blends between (key N toggles).
 export const TIME_OF_DAY = {
   transition: 2.5, // s to blend day <-> night
   day: {
     zenith: '#1576f0',
     horizon: '#a9e2ff',
-    sunColor: '#fff4de',
-    // Sun + hemi + env together keep the pale sand (#eed39c) near its own tan;
-    // much more and ACES washes it (and the props) out to grey-white.
-    sunIntensity: 2.4,
-    sunElevation: 55, // degrees above the horizon
+    sunColor: '#ffedc9',
+    sunIntensity: 1.7,
+    sunElevation: 62, // degrees above the horizon
     sunAzimuth: 35, // degrees, 0 = from +Z
-    hemiSky: '#e4f2ff',
-    hemiGround: '#d8c39a',
-    hemiIntensity: 0.8,
-    envIntensity: 0.45,
+    hemiSky: '#fff3dc',
+    hemiGround: '#ffd6a0',
+    hemiIntensity: 1.9,
+    envIntensity: 0.25,
     lampIntensity: 0,
     stars: 0,
-    exposure: 0.95,
+    exposure: 1.0,
   },
   night: {
     zenith: '#050b22',
@@ -93,7 +78,7 @@ export const TIME_OF_DAY = {
   },
 }
 export const LIGHT = {
-  shadowRange: 40, // half-width of the sun's shadow box around the player
+  shadowRange: 17, // half-width of the sun's shadow box around the player
   lampColor: '#ffb35c',
   lampDistance: 22,
 }
@@ -107,11 +92,12 @@ export const MATERIAL_PBR = {
 }
 
 // --- Graphics presets, picked by the Bloxity graphics_quality setting ----------
+// Bloom doubles the cost of a frame (15 vs 8 ms on Intel Iris Plus), so only Ultra has it.
 export const GRAPHICS_PRESETS = {
-  Low: { shadows: false, shadowMap: 512, antialias: false, dpr: 1, bloom: false, particles: 0.35 },
+  Low: { shadows: false, shadowMap: 512, antialias: false, dpr: 0.85, bloom: false, particles: 0.35 },
   Medium: { shadows: true, shadowMap: 1024, antialias: false, dpr: 1.25, bloom: false, particles: 0.6 },
-  High: { shadows: true, shadowMap: 2048, antialias: true, dpr: 2, bloom: true, particles: 1 },
-  Ultra: { shadows: true, shadowMap: 4096, antialias: true, dpr: 2, bloom: true, particles: 1 },
+  High: { shadows: true, shadowMap: 2048, antialias: true, dpr: 2, bloom: false, particles: 1 },
+  Ultra: { shadows: true, shadowMap: 3072, antialias: true, dpr: 2, bloom: true, particles: 1 },
 }
 
 // Bloom (postfx.js): only HDR-bright pixels (above threshold, linear, before
@@ -128,6 +114,12 @@ export const NEON = { k: 3.5, plainMax: 1.2 }
 export const COARSE_POINTER = typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches
 export const DEFAULT_GRAPHICS = COARSE_POINTER ? 'Medium' : 'High'
 export const MOBILE_GRAPHICS_CAP = { dpr: 1.5, shadowMap: 1024, particles: 0.6 }
+
+// Automatic quality (quality.js): fps limits, seconds before a step, and the steps themselves.
+export const QUALITY = {
+  lowPhone: 27, lowDesktop: 29, high: 55, after: 4, recover: 25,
+  steps: [{ dpr: 1, shadows: true, particles: 1 }, { dpr: 0.8, shadows: true, particles: 0.7 }, { dpr: 0.7, shadows: false, particles: 0.5 }, { dpr: 0.55, shadows: false, particles: 0.3 }],
+}
 
 // The preset to render with on this device.
 export function graphicsPreset(name) {
@@ -147,22 +139,23 @@ export const TOUCH = {
 // --- Camera (camera.js) -------------------------------------------------------
 export const CAMERA = {
   fov: 70,
+  portraitFov: 14, // extra degrees on an upright phone, which is narrow
   near: 0.1,
-  far: 1200,
-  startPitch: 0.14, // radians above the horizon (low chase cam)
-  minPitch: -0.35,
+  far: 700,
+  startPitch: 0.36, // radians above the horizon (low chase cam)
+  minPitch: -0.2,
   maxPitch: 1.25,
   firstPersonPitch: 1.45, // |pitch| limit looking up/down in player mode
   eyeHeight: 0.92, // eye height as a fraction of player height (player mode)
-  distance: 12.4, // resting boom length, m
-  minDistance: 2.5, // wheel in past this enters player mode
-  maxDistance: 26,
+  distance: 6.4, // resting boom length, m
+  minDistance: 1.8, // wheel in past this enters player mode
+  maxDistance: 11,
   followLerp: 14, // 1/s: the one smoothing stage, on the point the camera follows
   targetHeight: 1.2, // look-at point as a fraction of player height
   lookSensitivity: 0.0026, // rad per pixel of mouse movement
-  zoomStep: 0.9, // m per wheel notch
+  zoomStep: 0.6, // m per wheel notch
   zoomEase: 12, // 1/s the zoom glides to its target
-  speedFov: 6, // degrees the FOV widens at sprint speed
+  speedFov: 4, // degrees the FOV widens at sprint speed
   speedEase: 3, // 1/s the speed framing eases in and out
   clearEase: 6, // 1/s the boom eases back out once a wall stops blocking it
 }
@@ -173,9 +166,20 @@ export const CAMERA = {
 export const SETTINGS = {
   graphics_quality: { def: DEFAULT_GRAPHICS, type: 'enum', values: ['Low', 'Medium', 'High', 'Ultra'] },
   camera_sensitivity: { def: '1', type: 'number', min: 0.1, max: 5 },
+  master_volume: { def: '80', type: 'number', min: 0, max: 100 },
+  music_volume: { def: '80', type: 'number', min: 0, max: 100 },
+  background_transparency: { def: '0.9', type: 'number', min: 0.2, max: 1 },
   show_fps: { def: 'false', type: 'bool' },
   fullscreen: { def: 'false', type: 'bool' },
 }
+
+// Leaderboards on the Bloxity game page. Scores are sent by the server (backend bloxity/services.ts: same ids).
+export const LEADERBOARDS = [
+  { id: 'weekly_wins', label: 'Wins this week', order: 'desc', mode: 'sum', format: 'number', reset: 'weekly' },
+  { id: 'catches', label: 'Students caught', order: 'desc', mode: 'best', format: 'compact', reset: 'none' },
+  { id: 'chaos', label: 'Chaos caused', order: 'desc', mode: 'best', format: 'compact', reset: 'none' },
+  { id: 'school_years', label: 'School Years', order: 'desc', mode: 'best', format: 'number', reset: 'none' },
+]
 
 // The base rig, measured from player.glb: origin at the feet, 6.4 units tall at bind pose.
 export const RIG_HEIGHT = 6.4
@@ -201,11 +205,11 @@ export const ANIM = {
   locomotion: {
     minFrequency: 0.7,
     maxFrequency: 3.6,
-    strideDistance: 3.8, // m per cycle
+    strideDistance: 2.9, // m per cycle
     idleSpeed: 0.6,
-    walkSpeed: 2.5,
-    runSpeed: 8,
-    sprintSpeed: 13,
+    walkSpeed: 2,
+    runSpeed: 5.4,
+    sprintSpeed: 8.4,
     hipSwing: { walk: deg(22), run: deg(42), sprint: deg(56) },
     kneeBend: { walk: deg(30), run: deg(58), sprint: deg(72) },
     armSwing: { walk: deg(18), run: deg(36), sprint: deg(52) },

@@ -17,7 +17,11 @@ export const player = {
   grounded: true,
   facing: SPAWN_FACING, // yaw the character model faces, radians
   dims: { ...PLAYER_DIMS },
+  locked: false, // sitting, hiding, in a cutscene: the body stays put
+  ride: '', // bike | kart | car: drives instead of walking
+  boost: 1, // walking speed multiplier (skills, coffee)
 }
+export const RIDES = { bike: { max: 9.5, accel: 9, turn: 2.6 }, kart: { max: 12, accel: 12, turn: 2.3 }, car: { max: 7, accel: 6, turn: 1.7 } }
 
 const HALF = PLAYER_DIMS.height / 2 // capsule centre above the feet
 const prev = { x: 0, y: 0, z: 0 }
@@ -88,6 +92,12 @@ function step(dt) {
   prev.x = player.position.x
   prev.y = player.position.y
   prev.z = player.position.z
+  if (player.locked) {
+    player.velocity.x = player.velocity.y = player.velocity.z = 0
+    player.grounded = true
+    inputState.jump = false
+    return
+  }
 
   // Camera-relative ground basis.
   const yaw = getYaw()
@@ -100,10 +110,22 @@ function step(dt) {
   const scale = len > 1 ? 1 / len : 1
   const wishX = (fwdX * mv.z + rightX * mv.x) * scale
   const wishZ = (fwdZ * mv.z + rightZ * mv.x) * scale
-  const speed = inputState.sprint ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed
+  const speed = (inputState.sprint ? PHYSICS.sprintSpeed : PHYSICS.walkSpeed) * player.boost
+  const ride = RIDES[player.ride]
+  if (ride) {
+    // Vehicles: forward / back accelerate along the heading, left / right steer.
+    const fx = Math.sin(player.facing), fz = Math.cos(player.facing)
+    let v = player.velocity.x * fx + player.velocity.z * fz
+    const want = mv.z > 0.05 ? ride.max * mv.z : mv.z < -0.05 ? ride.max * 0.4 * mv.z : 0
+    v += Math.max(-ride.accel * 1.6 * dt, Math.min(ride.accel * dt, want - v))
+    player.facing -= mv.x * ride.turn * dt * Math.min(1, Math.abs(v) / 3) * (v < 0 ? -1 : 1)
+    player.velocity.x = Math.sin(player.facing) * v
+    player.velocity.z = Math.cos(player.facing) * v
+    inputState.jump = false
+  }
 
   const rate = !player.grounded ? PHYSICS.airAccel : len > 0.01 ? PHYSICS.accel : PHYSICS.decel
-  approach2D(player.velocity, wishX * speed, wishZ * speed, rate * dt)
+  if (!ride) approach2D(player.velocity, wishX * speed, wishZ * speed, rate * dt)
 
   // Jump: buffered a little before landing, and allowed a little after leaving a ledge.
   if (inputState.jump) {
@@ -127,6 +149,7 @@ function step(dt) {
   controller.computeColliderMovement(collider, desired, RAPIER.QueryFilterFlags.EXCLUDE_SENSORS)
   const moved = controller.computedMovement()
   player.grounded = !jumped && controller.computedGrounded()
+  if (ride && Math.hypot(moved.x, moved.z) < Math.hypot(desired.x, desired.z) * 0.4) player.velocity.x = player.velocity.z = 0 // hit something
 
   // Blocked vertically: a ceiling stops the rise, the floor stops the fall.
   if (player.velocity.y > 0 && moved.y < desired.y * 0.5) player.velocity.y = 0
@@ -147,6 +170,7 @@ function step(dt) {
   }
 
   // The body turns toward its heading; in first person it always faces the view.
+  if (ride) return
   if (isFirstPerson()) player.facing = yaw + Math.PI
   else if (Math.hypot(wishX, wishZ) > 0.05) {
     player.facing = rotateTowards(player.facing, Math.atan2(wishX, wishZ), PHYSICS.turnSpeed * dt)

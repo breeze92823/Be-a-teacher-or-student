@@ -29,6 +29,15 @@ let zoomEased = CAMERA.distance
 let rush = 0 // eased 0..1 sprint factor
 let clearance = 1 // 0..1 of the boom the walls allow, eased back out
 
+// Cutscenes and the open drawer take the camera: fn(camera, dt) places it. `shake` adds a kick.
+let director = null
+export const direct = (fn) => { director = fn }
+export const directed = () => !!director
+let shakeK = 0
+let calm = false
+export const setCalm = (on) => { calm = on }
+export const shake = (k = 0.3) => { if (!calm) shakeK = Math.max(shakeK, k) }
+export const setView = (yaw, pitch = 0) => { state.yaw = yaw; state.pitch = pitch }
 export const getYaw = () => state.yaw
 export const getPitch = () => state.pitch
 
@@ -56,6 +65,21 @@ onModeChanged((mode) => {
 })
 
 export function update(camera, dt) {
+  if (director) {
+    inputState.look.dx = inputState.look.dy = inputState.zoom = 0
+    director(camera, dt)
+    initialised = false
+    return
+  }
+  place(camera, dt)
+  if (shakeK > 0.002) {
+    shakeK *= Math.exp(-7 * dt)
+    camera.position.x += (Math.random() - 0.5) * shakeK
+    camera.position.y += (Math.random() - 0.5) * shakeK
+    camera.rotation.z += (Math.random() - 0.5) * shakeK * 0.12
+  }
+}
+function place(camera, dt) {
   state.yaw -= inputState.look.dx * CAMERA.lookSensitivity * sensitivity
   state.pitch += inputState.look.dy * CAMERA.lookSensitivity * sensitivity
   inputState.look.dx = 0
@@ -108,7 +132,7 @@ export function update(camera, dt) {
   const speed = Math.hypot(player.velocity.x, player.velocity.z)
   const targetRush = clamp((speed - PHYSICS.walkSpeed) / (PHYSICS.sprintSpeed - PHYSICS.walkSpeed), 0, 1)
   rush += (targetRush - rush) * (1 - Math.exp(-CAMERA.speedEase * dt))
-  const fov = CAMERA.fov + CAMERA.speedFov * rush
+  const fov = CAMERA.fov + CAMERA.speedFov * rush + (camera.aspect < 0.8 ? CAMERA.portraitFov : 0)
   if (Math.abs(camera.fov - fov) > 0.01) {
     camera.fov = fov
     camera.updateProjectionMatrix()

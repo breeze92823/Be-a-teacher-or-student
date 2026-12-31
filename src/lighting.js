@@ -109,7 +109,7 @@ export function createLighting(scene, renderer, preset) {
   sun.castShadow = preset.shadows
   sun.shadow.mapSize.set(preset.shadowMap, preset.shadowMap)
   const r = LIGHT.shadowRange
-  Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 1, far: 220 })
+  Object.assign(sun.shadow.camera, { left: -r, right: r, top: r, bottom: -r, near: 30, far: 130 })
   sun.shadow.bias = -0.0004
   sun.shadow.normalBias = 0.03
   scene.add(hemi, sun, sun.target)

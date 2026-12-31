@@ -16,6 +16,9 @@ export const inputState = {
 // and a mouse zoom at the same rate.
 const NOTCH_PER_DELTA = [1 / 100, 1 / 3, 1]
 
+const keyListeners = new Set() // fn(code, down): actions that are held
+export const onKeys = (fn) => keyListeners.add(fn)
+export const isHeld = (code) => held.has(code)
 const held = new Set()
 const keyActions = new Map() // code -> fn, for one-shot keys (mode toggle, day/night...)
 let orbiting = false // right-drag fallback where pointer lock is refused
@@ -24,8 +27,10 @@ const touch = { x: 0, z: 0, sprint: false }
 
 export const isLocked = () => !!canvas && document.pointerLockElement === canvas
 // Pointer lock can reject (sandboxed frame, post-Escape cooldown); that is not a fault.
+let lockAllowed = () => true
+export const setLockAllowed = (fn) => { lockAllowed = fn }
 export function requestLock() {
-  if (!canvas || isLocked()) return
+  if (!canvas || isLocked() || !lockAllowed()) return
   const r = canvas.requestPointerLock?.()
   if (r instanceof Promise) r.catch(() => {})
 }
@@ -73,12 +78,14 @@ export function install(showMenu, canvasEl) {
       return
     }
     held.add(e.code)
+    for (const fn of keyListeners) fn(e.code, true)
     if (e.code === 'Space') inputState.jump = true
     keyActions.get(e.code)?.()
     recomputeMove()
   })
   window.addEventListener('keyup', (e) => {
     held.delete(e.code)
+    for (const fn of keyListeners) fn(e.code, false)
     recomputeMove()
   })
   window.addEventListener('pointerdown', (e) => {
@@ -88,12 +95,14 @@ export function install(showMenu, canvasEl) {
       // A click on the world takes the cursor (Esc gives it back; never on touch: there is no
       // cursor), also mid-race, where the click is a boost tap too. Until the lock lands (or where
       // it is refused) the drag turns the camera instead.
+      if (isLocked()) for (const fn of keyListeners) fn('Mouse', true)
       requestLock()
       if (!isLocked()) orbiting = true
     }
   })
   window.addEventListener('pointerup', (e) => {
     if (e.button === 0 || e.button === 2) orbiting = false
+    if (e.button === 0) for (const fn of keyListeners) fn('Mouse', false)
   })
   window.addEventListener('pointermove', (e) => {
     if (!orbiting && !isLocked()) return
@@ -112,6 +121,7 @@ export function install(showMenu, canvasEl) {
   )
   window.addEventListener('contextmenu', (e) => e.preventDefault())
   window.addEventListener('blur', () => {
+    for (const c of held) for (const fn of keyListeners) fn(c, false)
     held.clear()
     orbiting = false
     inputState.jump = false

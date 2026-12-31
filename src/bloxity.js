@@ -2,7 +2,7 @@
 // here may throw when the SDK is missing: a blocked sdk.bloxity.io leaves the
 // game fully playable on the default avatar and keyboard controls.
 // Docs: https://docs.bloxity.io/#html5
-import { GAME_SLUG, GAME_TITLE, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
+import { GAME_SLUG, GAME_TITLE, LEADERBOARDS, SETTINGS, DEV_MODE, coerceSetting } from './config.js'
 
 export function sdk() {
   if (DEV_MODE) return null
@@ -24,6 +24,9 @@ const proportionListeners = new Set()
 const authListeners = new Set()
 const settingListeners = new Set()
 const respawnListeners = new Set()
+const emoteListeners = new Set()
+const chatListeners = new Set()
+const breakListeners = new Set()
 const unsubscribers = []
 
 function emit(listeners, ...args) {
@@ -62,6 +65,63 @@ export function onRespawnRequest(fn) {
   return () => respawnListeners.delete(fn)
 }
 
+const listen = (set) => (fn) => {
+  set.add(fn)
+  return () => set.delete(fn)
+}
+export const onEmote = listen(emoteListeners) // fn(id), '' = stop
+export const onChat = listen(chatListeners) // fn({ userId, username, text, isGif, isLocalPlayer })
+export const onAdBreak = listen(breakListeners) // fn(true) when one starts, fn(false) when it ends
+
+// Text for a bubble, the way Bloxity shortens it.
+export function bubble(m) {
+  try {
+    const c = sdk()?.chat
+    if (c?.bubbleText) return { text: c.bubbleText(m), secs: c.bubbleSeconds || 4 }
+  } catch {
+    // Fall back to our own.
+  }
+  return { text: m.isGif ? 'sent a GIF' : String(m.text || '').trim().slice(0, 80), secs: 4 }
+}
+
+// --- Ads and videos -------------------------------------------------------
+// The one screen the player is on: 'lobby' | 'results' | 'panel', or '' while playing (no ads then).
+let screenNow = ''
+export function adScreen(type) {
+  if (type === screenNow) return
+  screenNow = type
+  try {
+    const ads = sdk()?.ads
+    if (type) ads?.screen?.(type)
+    else ads?.hideScreen?.()
+  } catch {
+    // Ads are optional.
+  }
+}
+export function videosAvailable() {
+  try {
+    return !!sdk()?.ads?.isAvailable?.() && typeof sdk()?.videoRewards?.watchItem === 'function'
+  } catch {
+    return false
+  }
+}
+// Bloxity's own view of the items (counts, on/off); null outside Bloxity.
+export async function videoConfig() {
+  try {
+    return (await sdk()?.videoRewards?.getConfig?.()) ?? null
+  } catch {
+    return null
+  }
+}
+// Plays a video; resolves to { status, rewardToken }. Only the server may turn the token into a reward.
+export async function watchVideo(id) {
+  try {
+    return (await sdk().videoRewards.watchItem(id)) || { status: 'error' }
+  } catch {
+    return { status: 'error' }
+  }
+}
+
 // --- Auth ---------------------------------------------------------------
 // The SDK fires onUserChanged immediately with a null user, then again once the
 // portal handshake answers; a null user only settles auth after a grace period.
@@ -95,6 +155,15 @@ function onUser() {
     authState.guest = null
   }
   emit(authListeners, authState)
+}
+
+// The login token the game server verifies (null for guests).
+export function getToken() {
+  try {
+    return sdk()?.auth.getToken?.() ?? null
+  } catch {
+    return null
+  }
 }
 
 // Name for the HUD badge.
@@ -142,8 +211,8 @@ export function init() {
   }
 
   try {
-    const onLocalhost = /^(localhost|127\.0\.0\.1)$/.test(window.location.hostname)
-    SDK.init(onLocalhost ? { gameSlug: GAME_SLUG, portalUrl: 'https://bloxity.io' } : { gameSlug: GAME_SLUG })
+    SDK.init({ gameSlug: GAME_SLUG }) // addresses come from the portal, or window.BLOXITY_ENV in local development (vite.config.js)
+    for (const f of ['emotes', 'walks']) SDK.game.registerFeature?.(f)
     SDK.game.loadingStep(`Loading ${GAME_TITLE}`)
 
     for (const key of Object.keys(SETTINGS)) {
@@ -178,12 +247,24 @@ export function init() {
     }
 
     unsubscribers.push(
-      SDK.player.onEvent((event) => {
+      SDK.player.onEvent((event, data) => {
         if (event === 'respawn_request') emit(respawnListeners)
+        else if (event === 'play_emote') emit(emoteListeners, String(data || ''))
+        else if (event === 'stop_emote') emit(emoteListeners, '')
       }),
     )
 
-    SDK.game.loadingStep('Building the island')
+    // Chat: everyone's messages, drawn as bubbles over their heads (game.js).
+    if (typeof SDK.chat?.onMessage === 'function') unsubscribers.push(SDK.chat.onMessage((m) => emit(chatListeners, m)))
+    // Ad breaks: Bloxity starts them; the game goes quiet and holds input until they end.
+    if (typeof SDK.ads?.onBreakStart === 'function') {
+      unsubscribers.push(SDK.ads.onBreakStart(() => emit(breakListeners, true)))
+      unsubscribers.push(SDK.ads.onBreakEnd(() => emit(breakListeners, false)))
+      SDK.ads.declareScreens?.({ lobby: {}, results: {}, panel: {}, gameplay: {} }) // gameplay ads stay off (Bloxity's default)
+    }
+    SDK.leaderboard?.define?.(LEADERBOARDS)
+
+    SDK.game.loadingStep('Opening the school')
   } catch (err) {
     console.warn('[bloxity] init failed; running without the SDK', err)
     authState.ready = true
@@ -199,6 +280,29 @@ export function loadingStep(text) {
   }
 }
 
+// Tells the portal when a match is really being played (analytics, ad timing).
+let playing = null
+export function gameplay(on) {
+  if (playing === on) return
+  playing = on
+  try {
+    on ? sdk()?.game.gameplayStart() : sdk()?.game.gameplayEnd()
+  } catch {
+    // Non-fatal.
+  }
+}
+// Service addresses for this environment (never hardcoded by callers).
+export function environment() {
+  try {
+    const e = sdk()?.environment?.()
+    if (e?.apiUrl) return e
+  } catch {
+    // Older SDK builds have no environment().
+  }
+  return { env: 'prod', apiUrl: 'https://api.bloxity.io', playUrl: 'https://play.bloxity.io', portalUrl: 'https://bloxity.io', staticUrl: 'https://static.bloxity.io' }
+}
+export const apiUrl = () => environment().apiUrl.replace(/\/$/, '')
+
 let announcedFirstFrame = false
 
 // Call once the scene has rendered: tells the portal loading is done.
@@ -209,7 +313,6 @@ export function notifyFirstFrame() {
   if (!SDK) return
   try {
     SDK.game.loadingEnd()
-    SDK.game.gameplayStart()
   } catch {
     // Non-fatal.
   }
@@ -267,6 +370,57 @@ export const canCustomize = () => typeof sdk()?.avatar?.toggleCustomizer === 'fu
 export function toggleCustomizer() {
   try {
     sdk()?.avatar.toggleCustomizer()
+  } catch {
+    // Ignore.
+  }
+}
+
+// --- Bloxity's character tools ------------------------------------------------
+// The key of the built outfit for an equipped set ('' = no kit, dress by hand).
+export function outfitKey(equipped) {
+  try {
+    const SDK = sdk()
+    if (!SDK?.character?.isEnabled?.()) return ''
+    const key = SDK.avatar.getOutfitKeyFor?.(equipped)
+    return key && SDK.character.canDress?.(key) !== false ? key : ''
+  } catch {
+    return ''
+  }
+}
+export async function dress(options) {
+  try {
+    return (await sdk()?.character?.dress?.(options)) ?? null
+  } catch {
+    return null
+  }
+}
+// A custom character for an equipped set: { glbUrl, rig, ... } or null.
+export async function customCharacter(equipped) {
+  try {
+    return (await sdk()?.avatar?.getCharacterFor?.(equipped)) ?? null
+  } catch {
+    return null
+  }
+}
+export async function walkClip(id) {
+  try {
+    return id && id !== '-1' ? ((await sdk()?.avatar?.getWalkById?.(id))?.clip ?? null) : null
+  } catch {
+    return null
+  }
+}
+export function skinUrlFor(equipped) {
+  try {
+    return sdk()?.avatar?.getSkinTextureUrlFor?.(equipped) || null
+  } catch {
+    return null
+  }
+}
+// Toasts for the player's friends who are here.
+export function announcePlayer(name, wasHere) {
+  try {
+    const g = sdk()?.game
+    wasHere ? g?.playerInRoom?.(name) : g?.playerJoined?.(name)
   } catch {
     // Ignore.
   }
